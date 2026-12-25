@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#5B4FE9">
+<title>SIAP-DHS</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  html,body{margin:0;height:100%;background:#F4F5FB;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+  iframe{position:fixed;inset:0;width:100%;height:100%;border:0}
+  .splash{position:fixed;inset:0;display:grid;place-items:center;background:linear-gradient(135deg,#5B4FE9,#9F8CFA);color:#fff;transition:opacity .3s}
+  .splash.hide{opacity:0;pointer-events:none}
+  .splash img{width:96px;height:96px;border-radius:24px;box-shadow:0 20px 40px -10px rgba(0,0,0,.35)}
+  .splash p{margin:16px 0 0;font-weight:600;text-align:center}
+</style>
+</head>
+<body>
+<!--
+  GANTI alamat di bawah dengan URL web app Apps Script Anda (yang berakhiran /exec).
+  Pastikan deployment Apps Script memakai: Execute as = Me, Who has access = Anyone.
+-->
+<iframe id="app" src="https://script.google.com/macros/s/GANTI_DENGAN_ID_DEPLOYMENT/exec"
+        allow="microphone; autoplay; clipboard-write; fullscreen" title="SIAP-DHS"></iframe>
+<div class="splash" id="splash"><div><img src="icon-512.png" alt=""><p>SIAP-DHS</p></div></div>
+<script>
+  document.getElementById('app').addEventListener('load', () => document.getElementById('splash').classList.add('hide'));
+  setTimeout(() => document.getElementById('splash').classList.add('hide'), 6000);
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+
+  /* Jembatan suara: Chrome tidak meneruskan izin mikrofon ke dalam bingkai Google Apps Script.
+     Halaman ini (paling luar) yang mendengarkan, lalu mengirim teks ke aplikasi lewat postMessage.
+     Hanya menerima perintah dari halaman Apps Script (script.google.com / *.googleusercontent.com). */
+  (function(){
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const asalSah = o => o === 'https://script.google.com' || /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.googleusercontent\.com$/.test(o);
+    let rec = null, idAktif = null;
+    window.addEventListener('message', e => {
+      if (!asalSah(e.origin)) return;
+      const d = e.data || {}, kirim = m => { try { e.source.postMessage(m, e.origin); } catch (x) {} };
+      if (d.siapSuara === 'cek') return kirim({ siapSuara: 'siap', bisa: !!SR });
+      if (d.siapSuara === 'henti') { if (rec && d.id === idAktif) { try { rec.abort(); } catch (x) {} } return; }
+      if (d.siapSuara !== 'dengar' || !SR) return;
+      try { rec && rec.abort(); } catch (x) {}
+      const r = new SR(); rec = r; idAktif = d.id;
+      r.lang = d.lang || 'id-ID'; r.interimResults = d.interim !== false; r.continuous = !!d.continuous; r.maxAlternatives = 1;
+      r.onstart = () => kirim({ siapSuara: 'mulai', id: d.id });
+      r.onresult = ev => {
+        const results = []; for (let i = 0; i < ev.results.length; i++) results.push([ev.results[i][0].transcript, ev.results[i].isFinal]);
+        kirim({ siapSuara: 'hasil', id: d.id, resultIndex: ev.resultIndex, results: results });
+      };
+      r.onerror = ev => kirim({ siapSuara: 'galat', id: d.id, error: ev.error });
+      r.onend = () => { if (rec === r) rec = null; kirim({ siapSuara: 'akhir', id: d.id }); };
+      try { r.start(); } catch (x) { kirim({ siapSuara: 'galat', id: d.id, error: 'aborted' }); kirim({ siapSuara: 'akhir', id: d.id }); }
+    });
+  })();
+</script>
+</body>
+</html>
